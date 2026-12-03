@@ -64,6 +64,19 @@ public class MainActivity extends Activity {
     static final String DEFAULT_HOMEPAGE = "https://m.naver.com";
     static final String EXTRA_TAB = "tabId";
 
+    /** 페이지가 패스키(WebAuthn)를 요청하면 앱에 알린다. 요청 자체는 그대로 진행시킨다(크롬뷰에서는 실패함). */
+    private static final String PASSKEY_JS = "(function(){"
+            + "if(window.__cvPk)return;window.__cvPk=true;"
+            + "var c=navigator.credentials;if(!c)return;"
+            + "['get','create'].forEach(function(n){var o=c[n]&&c[n].bind(c);if(!o)return;"
+            + "c[n]=function(opt){try{if(opt&&opt.publicKey&&window.cvPasskey)window.cvPasskey.postMessage(n);}"
+            + "catch(e){}return o(opt);};});"
+            + "})();";
+
+    /** 구글 로그인의 패스키 단계 주소. 구글은 크롬뷰에 패스키가 없다고 보고 요청 없이 이 화면으로 바로 보낸다. */
+    private static final Pattern GOOGLE_PASSKEY =
+            Pattern.compile("^https://accounts\\.google\\.com/.*/challenge/pk(/|\\?|$).*");
+
     /**
      * 알림창 재생 조절: 영상·음악이 재생/일시정지될 때 앱에 알리고, 알림 버튼 명령을 받아 실행한다.
      * 소리가 없는 자동 재생 미리보기는 무시한다. 다음/이전은 사이트가 지원하면 다음 곡, 아니면 10초 이동.
@@ -393,11 +406,92 @@ public class MainActivity extends Activity {
             WebViewCompat.addWebMessageListener(t.web, "cvMedia", java.util.Collections.singleton("*"),
                     (view, message, origin, isMainFrame, reply) ->
                             MediaHub.onReport(app, t, reply, message.getData()));
+            WebViewCompat.addWebMessageListener(t.web, "cvPasskey", java.util.Collections.singleton("*"),
+                    (view, message, origin, isMainFrame, reply) -> askPasskey(t));
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 WebViewCompat.addDocumentStartJavaScript(t.web, MEDIA_JS, java.util.Collections.singleton("*"));
+                WebViewCompat.addDocumentStartJavaScript(t.web, PASSKEY_JS, java.util.Collections.singleton("*"));
                 t.mediaScript = true;
             }
         } catch (RuntimeException ignored) {
+        }
+    }
+
+    // ───────────────────────── 패스키 안내 ─────────────────────────
+
+    /**
+     * 크롬뷰(WebView)에서는 패스키를 쓸 수 없다. 패스키를 요구하면 고르게 한다:
+     * 크롬뷰 안에서 다른 방법으로 로그인(로그인 유지) / Chrome 으로 열기(Chrome 에서만 로그인됨).
+     */
+    private void askPasskey(Tab tab) {
+        if (!isShowing(tab) || isFinishing() || !resumed) return;
+        long now = System.currentTimeMillis();
+        if (now - tab.passkeyAskedAt < 60_000) return;
+        tab.passkeyAskedAt = now;
+        Diag.log(this, "패스키 요청 감지: " + Diag.brief(tab.url));
+        new AlertDialog.Builder(this)
+                .setTitle("패스키 로그인")
+                .setMessage("크롬뷰에서는 패스키를 쓸 수 없습니다.\n\n"
+                        + "• 다른 방법으로 로그인: 크롬뷰 안에서 휴대폰 알림·문자 등으로 로그인합니다. "
+                        + "로그인이 크롬뷰에 저장되어 계속 유지됩니다.\n\n"
+                        + "• Chrome으로 열기: Chrome에서 패스키로 로그인합니다. "
+                        + "로그인은 Chrome에만 되고 크롬뷰는 로그인되지 않습니다.")
+                .setPositiveButton("다른 방법으로 로그인", (d, w) -> tryAnotherWay(tab))
+                .setNegativeButton("Chrome으로 열기", (d, w) -> openPasskeyInChrome(tab))
+                .setNeutralButton("취소", null)
+                .show();
+    }
+
+    private boolean resumed;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+        // 백그라운드에 있는 동안 패스키 화면으로 넘어갔으면 돌아왔을 때 묻는다.
+        Tab t = tm == null || tm.atHome ? null : tm.current();
+        if (t != null && t.url != null && GOOGLE_PASSKEY.matcher(t.url).matches()) askPasskey(t);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        resumed = false;
+    }
+
+    /** 구글 화면의 '인증 방법 더보기'(다른 방법 시도) 버튼을 대신 누른다. 못 찾으면 안내만 한다. */
+    private void tryAnotherWay(Tab tab) {
+        if (tab.web == null) return;
+        String js = "(function(){var re=/인증 방법 더보기|다른 방법 시도|다른 방법으로|Try another way|More ways to verify/i;"
+                + "var els=document.querySelectorAll('button,a,[role=button],[role=link],div[jsname],span');"
+                + "for(var i=0;i<els.length;i++){var t=(els[i].innerText||'').trim();"
+                + "if(t&&t.length<40&&re.test(t)){els[i].click();return true;}}return false;})()";
+        tab.web.evaluateJavascript(js, result -> {
+            if (!"true".equals(result)) toast("화면의 '인증 방법 더보기'를 눌러 다른 방법을 골라 주세요");
+        });
+    }
+
+    /** Chrome 에서 로그인을 처음부터 다시 하도록, 로그인 뒤 가려던 주소(없으면 그 전에 보던 주소)를 연다. */
+    private void openPasskeyInChrome(Tab tab) {
+        String target = null;
+        try {
+            String cont = Uri.parse(tab.url).getQueryParameter("continue");
+            if (cont != null && cont.matches("(?i)^https?://.*")) target = cont;
+        } catch (RuntimeException ignored) {
+        }
+        if (target == null && tab.web != null) {
+            android.webkit.WebBackForwardList list = tab.web.copyBackForwardList();
+            for (int i = list.getCurrentIndex(); i >= 0 && target == null; i--) {
+                String u = list.getItemAtIndex(i).getUrl();
+                if (u != null && u.matches("(?i)^https?://.*") && !u.contains("accounts.google.com")) target = u;
+            }
+        }
+        if (target == null) target = tab.url;
+        Diag.log(this, "패스키 로그인을 Chrome으로 넘김: " + Diag.brief(target));
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(target)).setPackage(KeepAliveService.CHROME));
+        } catch (ActivityNotFoundException e) {
+            toast("Chrome 앱을 찾을 수 없습니다");
         }
     }
 
@@ -1156,6 +1250,7 @@ public class MainActivity extends Activity {
         public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
             tab.url = url;
             onTabChanged(tab);
+            if (url != null && GOOGLE_PASSKEY.matcher(url).matches()) askPasskey(tab);
         }
 
         @Override

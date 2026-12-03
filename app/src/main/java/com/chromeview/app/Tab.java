@@ -18,6 +18,8 @@ class Tab {
     boolean mediaScript;
     /** 이 탭의 영상은 가려지면 멈춘다: 백그라운드에서 '화면 유지 방식'을 써야 한다. */
     boolean bgNeedsVisible;
+    /** 이 탭에서 패스키 안내를 마지막으로 띄운 시각(같은 로그인 중에 반복해서 묻지 않으려고). */
+    long passkeyAskedAt;
     /** 다른 앱이 보낸 링크로 열린 탭. 뒤로가기로 끝까지 나가면 그 앱으로 돌아간다. */
     boolean external;
     /** external 탭을 닫았을 때 크롬뷰에서 다시 보여 줄, 그 전에 보던 탭. 없으면 -1(홈). */
