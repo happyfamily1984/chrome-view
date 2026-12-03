@@ -29,6 +29,7 @@ import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
@@ -71,6 +72,20 @@ public class MainActivity extends Activity {
             + "['get','create'].forEach(function(n){var o=c[n]&&c[n].bind(c);if(!o)return;"
             + "c[n]=function(opt){try{if(opt&&opt.publicKey&&window.cvPasskey)window.cvPasskey.postMessage(n);}"
             + "catch(e){}return o(opt);};});"
+            + "})();";
+
+    /** 광고 서버를 막고 남은 빈 광고 자리(구글 애드센스·카카오 애드핏·데이블 등)를 숨긴다. */
+    private static final String AD_CSS_JS = "(function(){"
+            + "if(window.__cvAds)return;window.__cvAds=true;"
+            + "var css='ins.adsbygoogle,.adsbygoogle,[id^=\"google_ads_iframe\"],[id^=\"div-gpt-ad\"],"
+            + "iframe[src*=\"doubleclick.net\"],iframe[src*=\"googlesyndication.com\"],"
+            + "ins.kakao_ad_area,.kakao_ad_area,iframe[src*=\"ads-partners.coupang.com\"],"
+            + "[id^=\"dablewidget\"]{display:none!important}';"
+            // 페이지 시작 순간에는 아직 문서 뼈대가 없을 수 있어, 생기는 대로 붙인다.
+            + "function add(){var r=document.head||document.documentElement;if(!r)return false;"
+            + "var s=document.createElement('style');s.id='__cv_ads';s.textContent=css;r.appendChild(s);return true;}"
+            + "if(!add())new MutationObserver(function(m,o){if(add())o.disconnect();})"
+            + ".observe(document,{childList:true,subtree:true});"
             + "})();";
 
     /** 구글 로그인의 패스키 단계 주소. 구글은 크롬뷰에 패스키가 없다고 보고 요청 없이 이 화면으로 바로 보낸다. */
@@ -998,6 +1013,11 @@ public class MainActivity extends Activity {
         m.add(0, 1, 0, "새 탭");
         m.add(0, 11, 0, "새 시크릿 탭");
         m.add(0, 13, 0, "탭 목록·즐겨찾기");
+        if (t != null && t.pageHost != null && AdBlock.isEnabled()) {
+            boolean on = AdBlock.activeFor(t.pageHost);
+            m.add(0, 16, 0, on ? "이 사이트 광고 차단 끄기 (" + t.adsBlocked.get() + "개 막음)"
+                    : "이 사이트 광고 차단 켜기");
+        }
         if (tm.tabs.size() > KEEP_RECENT_TABS) m.add(0, 15, 0, "최근 탭 " + KEEP_RECENT_TABS + "개만 남기기");
         if (tm.tabs.size() > 1) m.add(0, 14, 0, "다른 탭 모두 닫기");
         if (t != null && t.web != null) {
@@ -1037,6 +1057,13 @@ public class MainActivity extends Activity {
                 case 15:
                     confirmKeepRecent();
                     break;
+                case 16: {
+                    boolean nowOn = AdBlock.activeFor(t.pageHost);
+                    AdBlock.setAllowed(this, t.pageHost, nowOn);
+                    toast(AdBlock.site(t.pageHost) + (nowOn ? " 에서 광고 차단을 껐습니다" : " 에서 광고 차단을 켰습니다"));
+                    if (t.web != null) t.web.reload();
+                    break;
+                }
                 case 2:
                     t.web.reload();
                     break;
@@ -1185,6 +1212,12 @@ public class MainActivity extends Activity {
         w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         applyBackgroundPlay(t);
         attachMediaControls(t);
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                WebViewCompat.addDocumentStartJavaScript(w, AD_CSS_JS, java.util.Collections.singleton("*"));
+            } catch (RuntimeException ignored) {
+            }
+        }
         bind(t);
         attach(t);
 
@@ -1239,6 +1272,8 @@ public class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
             tab.url = url;
+            tab.pageHost = Uri.parse(url).getHost();
+            tab.adsBlocked.set(0);
             // 페이지 시작 전에 넣는 방식을 지원하지 않는 폰: 페이지가 열리는 대로 넣는다.
             if (tab.bgScript == null && backgroundPlayOn()) view.evaluateJavascript(BG_PLAY_JS, null);
             if (!tab.mediaScript) view.evaluateJavascript(MEDIA_JS, null);
@@ -1261,7 +1296,22 @@ public class MainActivity extends Activity {
             if (!tab.incognito) history.add(tab.title, url);
             if (tab.bgScript == null && backgroundPlayOn()) view.evaluateJavascript(BG_PLAY_JS, null);
             if (!tab.mediaScript) view.evaluateJavascript(MEDIA_JS, null);
+            // 광고 차단을 끈 사이트에서는 빈 광고 자리 숨기기도 걷어 낸다.
+            if (!AdBlock.activeFor(tab.pageHost)) {
+                view.evaluateJavascript("(function(){var s=document.getElementById('__cv_ads');if(s)s.remove();})()", null);
+            }
             onTabChanged(tab);
+        }
+
+        /** 광고 서버로 가는 요청은 빈 응답으로 막는다(다른 스레드에서 불림). 열려는 페이지 자체는 막지 않는다. */
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            if (request.isForMainFrame() || !AdBlock.activeFor(tab.pageHost)) return null;
+            if (AdBlock.isAdHost(request.getUrl().getHost())) {
+                tab.adsBlocked.incrementAndGet();
+                return AdBlock.empty();
+            }
+            return null;
         }
 
         @Override

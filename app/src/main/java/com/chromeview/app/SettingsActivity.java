@@ -47,6 +47,12 @@ public class SettingsActivity extends Activity {
         Switch pinned = findViewById(R.id.usePinned);
         pinned.setChecked(prefs.getBoolean("usePinned", true));
         pinned.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("usePinned", on).apply());
+        Switch adBlock = findViewById(R.id.adBlock);
+        adBlock.setChecked(AdBlock.isEnabled());
+        adBlock.setOnCheckedChangeListener((b, on) -> {
+            AdBlock.setEnabled(this, on);
+            toast(on ? "광고 차단을 켰습니다. 새로고침하면 적용됩니다." : "광고 차단을 껐습니다. 새로고침하면 적용됩니다.");
+        });
         Switch bgPlay = findViewById(R.id.bgPlay);
         bgPlay.setChecked(prefs.getBoolean("bgPlay", true));
         bgPlay.setOnCheckedChangeListener((b, on) -> {

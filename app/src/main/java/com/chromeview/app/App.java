@@ -14,6 +14,7 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         Diag.log(this, "앱 프로세스 시작 (이전에 완전히 꺼졌었음)" + lastExitReason());
+        AdBlock.load(this);
         // 앱 오류로 꺼질 때 어디서 났는지 남긴다.
         Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((th, ex) -> {

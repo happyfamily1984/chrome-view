@@ -5,7 +5,7 @@
 ## 코드 위치
 
 - 작업 브랜치: `ccr-8b5eb7d2-6jv7vs` (아직 `main`에 합치지 않음)
-- 마지막 배포 버전: 3.9 (`dist/chromeview.apk`)
+- 마지막 배포 버전: 4.0 (`dist/chromeview.apk`)
 
 ## 서명 키 (가장 중요)
 
@@ -58,3 +58,6 @@ cp app/build/outputs/apk/release/app-release.apk dist/chromeview.apk
   대신 시작 페이지를 열도록 함. 구글 로그인은 '인증 방법 더보기'의 다른 방법으로 함.
 - 3.9: 패스키를 요구하면(구글 /challenge/pk 주소, 또는 navigator.credentials.get/create 의 publicKey 요청)
   "다른 방법으로 로그인(크롬뷰 유지) / Chrome으로 열기(Chrome에만 로그인)" 를 묻는다.
+- 4.0: 광고 차단. `tools/make_adblock.py <StevenBlack hosts>` 로 `app/src/main/assets/adblock.bin` 생성
+  (+ `tools/adblock_extra.txt` 한국 광고 도메인). 요청 가로채기로 광고 서버를 막고, 빈 광고 자리는 CSS 로 숨김.
+  사이트별 끄기(⋮ 메뉴), 설정에서 전체 끄기. 광고 시청 보상을 속이는 기능은 만들지 않기로 함(광고 사기).

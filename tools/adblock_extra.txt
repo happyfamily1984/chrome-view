@@ -1,0 +1,10 @@
+# 한국 광고 네트워크 등 StevenBlack 목록에 없는 광고 도메인 (하위 도메인 포함 차단)
+veta.naver.com
+adcr.naver.com
+ader.naver.com
+tivan.naver.com
+dable.io
+mobon.net
+mediacategory.com
+adop.cc
+ads-partners.coupang.com

@@ -20,6 +20,9 @@ class Tab {
     boolean bgNeedsVisible;
     /** 이 탭에서 패스키 안내를 마지막으로 띄운 시각(같은 로그인 중에 반복해서 묻지 않으려고). */
     long passkeyAskedAt;
+    /** 지금 페이지의 호스트(광고 차단 판단용, 다른 스레드에서 읽음)와 이 페이지에서 막은 광고 수. */
+    volatile String pageHost;
+    final java.util.concurrent.atomic.AtomicInteger adsBlocked = new java.util.concurrent.atomic.AtomicInteger();
     /** 다른 앱이 보낸 링크로 열린 탭. 뒤로가기로 끝까지 나가면 그 앱으로 돌아간다. */
     boolean external;
     /** external 탭을 닫았을 때 크롬뷰에서 다시 보여 줄, 그 전에 보던 탭. 없으면 -1(홈). */
