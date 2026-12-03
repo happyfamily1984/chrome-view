@@ -170,6 +170,15 @@ public class MainActivity extends Activity {
         tm = App.tabs(this);
         // 탭 목록(메뉴) 화면은 버튼을 눌렀을 때만 보인다. 시작할 때는 항상 페이지를 보여 준다.
         tm.atHome = false;
+        // 직전에 앱이 오류로 꺼졌다면, 그 페이지가 원인일 수 있으니 바로 다시 열지 않고 시작 페이지를 새 탭으로 연다.
+        long crashedAt = prefs.getLong("crashedAt", 0);
+        if (crashedAt > 0 && System.currentTimeMillis() - crashedAt < 3 * 60_000 && alive(tm) == 0) {
+            prefs.edit().remove("crashedAt").apply();
+            Tab safe = tm.create(homepage(this), -1);
+            tm.select(safe);
+            Diag.log(this, "직전 오류 때문에 마지막 페이지 대신 시작 페이지를 엶");
+            toast("직전에 앱이 오류로 꺼져서, 마지막 페이지 대신 시작 페이지를 열었습니다. 이전 탭은 탭 목록에 있습니다.");
+        }
         boolean anyIncognito = false;
         for (Tab t : tm.tabs) anyIncognito |= t.incognito;
         if (!anyIncognito) deleteIncognitoData(); // 지난번에 앱이 갑자기 꺼졌으면 남아 있을 수 있다
@@ -186,9 +195,7 @@ public class MainActivity extends Activity {
         // 화면만 새로 만들어진 경우: 살아 있던 페이지들을 그대로 다시 붙인다.
         int alive = 0;
         for (Tab t : tm.tabs) if (t.web != null) alive++;
-        Diag.log(this, "화면 생성 · 탭 " + tm.tabs.size() + "개 중 살아 있는 페이지 " + alive + "개 · 패스키 "
-                + (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)
-                ? "지원됨" : "이 폰의 WebView가 지원 안 함(업데이트 필요)"));
+        Diag.log(this, "화면 생성 · 탭 " + tm.tabs.size() + "개 중 살아 있는 페이지 " + alive + "개");
         for (Tab t : tm.tabs) {
             if (t.web != null) {
                 t.ctx.setBaseContext(this);
@@ -429,6 +436,12 @@ public class MainActivity extends Activity {
                 }
             }, 1500);
         }
+    }
+
+    private static int alive(TabManager tm) {
+        int n = 0;
+        for (Tab t : tm.tabs) if (t.web != null) n++;
+        return n;
     }
 
     private int countTabs(boolean incognito) {
@@ -1064,16 +1077,9 @@ public class MainActivity extends Activity {
         s.setDisplayZoomControls(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         s.setMediaPlaybackRequiresUserGesture(false);
-        // 패스키(WebAuthn): WebView 는 기본으로 꺼져 있다. 브라우저 방식으로 켜면 모든 사이트의 패스키 요청을
-        // 휴대폰의 비밀번호 관리자(Google·삼성 패스)로 넘긴다. 이 폰의 WebView 가 지원할 때만 된다.
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
-            try {
-                androidx.webkit.WebSettingsCompat.setWebAuthenticationSupport(s,
-                        androidx.webkit.WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER);
-            } catch (RuntimeException e) {
-                Diag.log(this, "패스키 켜기 실패: " + e);
-            }
-        }
+        // 패스키(WebAuthn)는 켜지 않는다. 브라우저 방식(FOR_BROWSER)으로 켜 봤더니 구글 패스키 화면에서
+        // WebView 내부 오류로 앱이 통째로 꺼졌다(3.7). 구글이 허가한 브라우저 앱에만 열어 주는 기능으로 보인다.
+        // 패스키가 필요하면 구글 로그인 화면의 '인증 방법 더보기'에서 다른 방법을 고른다.
         // 일부 사이트(구글 로그인 등)는 '앱 내 브라우저' 표시가 있으면 로그인을 막는다.
         s.setUserAgentString(WebSettings.getDefaultUserAgent(this)
                 .replace("; wv", "").replace("Version/4.0 ", ""));

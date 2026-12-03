@@ -18,8 +18,23 @@ public class App extends Application {
         Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((th, ex) -> {
             try {
-                StackTraceElement[] st = ex.getStackTrace();
-                Diag.logNow(this, "앱 오류로 꺼짐: " + ex + (st.length > 0 ? " @ " + st[0] : ""));
+                // 다음 실행 때 마지막 페이지를 바로 다시 열지 않도록 표시해 둔다(같은 페이지에서 계속 꺼지는 것 방지).
+                getSharedPreferences("app", MODE_PRIVATE).edit()
+                        .putLong("crashedAt", System.currentTimeMillis()).commit();
+                // 원인은 감싸진 안쪽 오류에 있으므로 끝까지 따라가서 짧게 남긴다. (네이티브 스택은 길어서 뺀다)
+                StringBuilder sb = new StringBuilder("앱 오류로 꺼짐: ");
+                Throwable e = ex;
+                for (int depth = 0; e != null && depth < 4; depth++, e = e.getCause()) {
+                    String m = String.valueOf(e.getMessage());
+                    int cut = m.indexOf("Native stack trace");
+                    if (cut >= 0) m = m.substring(0, cut).trim();
+                    if (m.length() > 160) m = m.substring(0, 160) + "…";
+                    StackTraceElement[] st = e.getStackTrace();
+                    if (depth > 0) sb.append(" ← 원인: ");
+                    sb.append(e.getClass().getSimpleName()).append(m.isEmpty() ? "" : " " + m)
+                            .append(st.length > 0 ? " @ " + st[0] : "");
+                }
+                Diag.logNow(this, sb.toString());
             } catch (Throwable ignored) {
             }
             if (prev != null) prev.uncaughtException(th, ex);
