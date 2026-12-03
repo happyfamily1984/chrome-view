@@ -186,7 +186,9 @@ public class MainActivity extends Activity {
         // 화면만 새로 만들어진 경우: 살아 있던 페이지들을 그대로 다시 붙인다.
         int alive = 0;
         for (Tab t : tm.tabs) if (t.web != null) alive++;
-        Diag.log(this, "화면 생성 · 탭 " + tm.tabs.size() + "개 중 살아 있는 페이지 " + alive + "개");
+        Diag.log(this, "화면 생성 · 탭 " + tm.tabs.size() + "개 중 살아 있는 페이지 " + alive + "개 · 패스키 "
+                + (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)
+                ? "지원됨" : "이 폰의 WebView가 지원 안 함(업데이트 필요)"));
         for (Tab t : tm.tabs) {
             if (t.web != null) {
                 t.ctx.setBaseContext(this);
@@ -1062,6 +1064,16 @@ public class MainActivity extends Activity {
         s.setDisplayZoomControls(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         s.setMediaPlaybackRequiresUserGesture(false);
+        // 패스키(WebAuthn): WebView 는 기본으로 꺼져 있다. 브라우저 방식으로 켜면 모든 사이트의 패스키 요청을
+        // 휴대폰의 비밀번호 관리자(Google·삼성 패스)로 넘긴다. 이 폰의 WebView 가 지원할 때만 된다.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
+            try {
+                androidx.webkit.WebSettingsCompat.setWebAuthenticationSupport(s,
+                        androidx.webkit.WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER);
+            } catch (RuntimeException e) {
+                Diag.log(this, "패스키 켜기 실패: " + e);
+            }
+        }
         // 일부 사이트(구글 로그인 등)는 '앱 내 브라우저' 표시가 있으면 로그인을 막는다.
         s.setUserAgentString(WebSettings.getDefaultUserAgent(this)
                 .replace("; wv", "").replace("Version/4.0 ", ""));
