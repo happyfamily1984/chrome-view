@@ -463,6 +463,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        if (tm != null) ensureScreenState();
         // 백그라운드에 있는 동안 패스키 화면으로 넘어갔으면 돌아왔을 때 묻는다.
         Tab t = tm == null || tm.atHome ? null : tm.current();
         if (t != null && t.url != null && GOOGLE_PASSKEY.matcher(t.url).matches()) askPasskey(t);
@@ -596,6 +597,7 @@ public class MainActivity extends Activity {
     private void show(Tab t) {
         tm.select(t);
         render();
+        if (customView != null) ensureScreenState();
         trimTabs(this, KEEP_ALIVE_TABS);
     }
 
@@ -1431,6 +1433,8 @@ public class MainActivity extends Activity {
             }
             customView = view;
             customCallback = callback;
+            fullscreenTab = tab;
+            Diag.log(MainActivity.this, "영상 전체화면 시작: " + Diag.brief(tab.url));
             // 전체화면 영상은 화면 맨 바깥(창 전체)에 붙인다. 앱 화면 안에 두면 상태 표시줄 자리만큼
             // 위쪽 여백이 남아 하얀 띠로 보인다.
             ViewGroup decor = (ViewGroup) getWindow().getDecorView();
@@ -1486,12 +1490,45 @@ public class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) return;
+        ensureScreenState();
         // 알림창·대화상자를 닫고 돌아왔을 때 막대가 다시 보이면 숨긴다.
-        if (hasFocus && customView != null) setVideoFullscreen(true);
+        if (customView != null) setVideoFullscreen(true);
+    }
+
+    /** 전체화면을 연 탭. 그 탭이 닫히거나 다른 탭으로 바뀌면 전체화면을 정리한다. */
+    private Tab fullscreenTab;
+
+    /**
+     * 화면 상태 바로잡기: 전체화면 영상이 끝났는데 상단 막대가 숨겨진 채로 남거나(위쪽 빈 여백),
+     * 전체화면을 연 탭이 사라졌는데 전체화면이 남아 있으면 원래대로 돌린다.
+     */
+    private void ensureScreenState() {
+        if (customView != null && (fullscreenTab == null || fullscreenTab.web == null || !isShowing(fullscreenTab))) {
+            Diag.log(this, "남아 있던 영상 전체화면을 정리");
+            hideCustomView();
+        }
+        if (customView != null) return;
+        boolean barsHidden = (getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_FULLSCREEN) != 0;
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsets wi = getWindow().getDecorView().getRootWindowInsets();
+            if (wi != null && !wi.isVisible(android.view.WindowInsets.Type.statusBars())) barsHidden = true;
+        }
+        if (barsHidden) {
+            Diag.log(this, "숨겨진 상단 막대를 다시 표시");
+            setVideoFullscreen(false);
+        }
+        if (fullscreen.getVisibility() != View.GONE || fullscreen.getChildCount() > 0) {
+            fullscreen.removeAllViews();
+            fullscreen.setVisibility(View.GONE);
+        }
+        getWindow().getDecorView().requestApplyInsets();
     }
 
     private void hideCustomView() {
         if (customView == null) return;
+        Diag.log(this, "영상 전체화면 끝");
+        fullscreenTab = null;
         fullscreen.removeAllViews();
         fullscreen.setVisibility(View.GONE);
         setVideoFullscreen(false);
