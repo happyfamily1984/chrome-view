@@ -22,6 +22,8 @@ class Tab {
     long passkeyAskedAt;
     /** 지금 페이지의 호스트(광고 차단 판단용, 다른 스레드에서 읽음)와 이 페이지에서 막은 광고 수. */
     volatile String pageHost;
+    /** 사이트 아이콘(홈 화면 바로가기에 쓴다). */
+    android.graphics.Bitmap favicon;
     final java.util.concurrent.atomic.AtomicInteger adsBlocked = new java.util.concurrent.atomic.AtomicInteger();
     /** 다른 앱이 보낸 링크로 열린 탭. 뒤로가기로 끝까지 나가면 그 앱으로 돌아간다. */
     boolean external;

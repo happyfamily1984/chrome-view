@@ -64,6 +64,8 @@ public class MainActivity extends Activity {
     static final String ACTION_SETTINGS = "com.chromeview.app.SETTINGS";
     static final String DEFAULT_HOMEPAGE = "https://m.naver.com";
     static final String EXTRA_TAB = "tabId";
+    /** 홈 화면 바로가기로 열었다는 표시. 그 사이트를 이미 연 탭이 있으면 그 탭을 그대로 보여 준다. */
+    static final String EXTRA_SHORTCUT = "fromShortcut";
 
     /** 페이지가 패스키(WebAuthn)를 요청하면 앱에 알린다. 요청 자체는 그대로 진행시킨다(크롬뷰에서는 실패함). */
     private static final String PASSKEY_JS = "(function(){"
@@ -648,6 +650,18 @@ public class MainActivity extends Activity {
         leaveUrlBox();
         // 인증 앱이 '원래 페이지로 돌아가기'로 같은 주소를 다시 보내는 경우가 있다. 새로 열면
         // 인증 전 상태의 새 페이지가 떠 버리므로, 이미 그 주소를 연 탭이 있으면 그 탭을 그대로 보여 준다.
+        if (intent.getBooleanExtra(EXTRA_SHORTCUT, false)) {
+            // 홈 화면 바로가기: 로그인 상태를 지키려고 같은 사이트의 탭이 있으면 새로 열지 않고 그 탭으로 간다.
+            String host = Uri.parse(url).getHost();
+            Tab site = null;
+            for (int i = tm.tabs.size() - 1; i >= 0 && site == null; i--) {
+                Tab c = tm.tabs.get(i);
+                if (!c.incognito && host != null && host.equalsIgnoreCase(Uri.parse(c.url).getHost())) site = c;
+            }
+            Diag.log(this, "홈 화면 바로가기로 열림: " + Diag.brief(url) + (site != null ? " (열려 있던 탭)" : ""));
+            show(site != null ? site : tm.create(url, -1));
+            return true;
+        }
         Tab same = findByUrl(url);
         if (same != null) {
             Diag.log(this, "외부에서 링크 받음 → 이미 열린 탭으로 복귀: " + Diag.brief(url));
@@ -1020,6 +1034,7 @@ public class MainActivity extends Activity {
             m.add(0, 16, 0, on ? "이 사이트 광고 차단 끄기 (" + t.adsBlocked.get() + "개 막음)"
                     : "이 사이트 광고 차단 켜기");
         }
+        if (t != null && t.url.matches("(?i)^https?://.*")) m.add(0, 17, 0, "홈 화면에 추가");
         if (tm.tabs.size() > KEEP_RECENT_TABS) m.add(0, 15, 0, "최근 탭 " + KEEP_RECENT_TABS + "개만 남기기");
         if (tm.tabs.size() > 1) m.add(0, 14, 0, "다른 탭 모두 닫기");
         if (t != null && t.web != null) {
@@ -1058,6 +1073,9 @@ public class MainActivity extends Activity {
                     break;
                 case 15:
                     confirmKeepRecent();
+                    break;
+                case 17:
+                    addToHomeScreen(t);
                     break;
                 case 16: {
                     boolean nowOn = AdBlock.activeFor(t.pageHost);
@@ -1112,6 +1130,61 @@ public class MainActivity extends Activity {
      * 최근에 본 탭 5개만 남기고 나머지를 닫는다. 지금 보는 탭(과 그 탭을 연 탭), 재생 중인 탭,
      * 인증 앱을 기다리는 탭은 5개에 들지 못해도 닫지 않는다.
      */
+    /** 지금 사이트를 홈 화면 아이콘으로 만든다. 누르면 Chrome 이 아니라 크롬뷰로 열린다. */
+    private void addToHomeScreen(Tab t) {
+        android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+        if (sm == null || !sm.isRequestPinShortcutSupported()) {
+            toast("이 홈 화면은 바로가기 추가를 지원하지 않습니다");
+            return;
+        }
+        String host = Uri.parse(t.url).getHost();
+        String label = t.title.isEmpty() ? (host == null ? "사이트" : host) : t.title;
+        String shortLabel = label.length() > 12 ? label.substring(0, 12) : label;
+        Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(t.url), this, MainActivity.class)
+                .putExtra(EXTRA_SHORTCUT, true);
+        android.content.pm.ShortcutInfo info = new android.content.pm.ShortcutInfo.Builder(this, "site_" + host)
+                .setShortLabel(shortLabel)
+                .setLongLabel(label)
+                .setIcon(shortcutIcon(t))
+                .setIntent(open)
+                .build();
+        try {
+            sm.requestPinShortcut(info, null);
+            toast("홈 화면에 추가하는 창이 뜨면 '추가'를 눌러 주세요");
+        } catch (RuntimeException e) {
+            toast("바로가기를 만들지 못했습니다");
+        }
+    }
+
+    /** 사이트 아이콘을 흰 동그라미 위에 올린 바로가기 아이콘. 아이콘이 없으면 사이트 첫 글자로 만든다. */
+    private android.graphics.drawable.Icon shortcutIcon(Tab t) {
+        int size = 192;
+        android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(out);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFFFFFFFF);
+        c.drawCircle(size / 2f, size / 2f, size / 2f, p);
+        if (t.favicon != null && t.favicon.getWidth() >= 16) {
+            int inner = size * 56 / 100;
+            android.graphics.Rect dst = new android.graphics.Rect((size - inner) / 2, (size - inner) / 2,
+                    (size + inner) / 2, (size + inner) / 2);
+            p.setFilterBitmap(true);
+            c.drawBitmap(t.favicon, null, dst, p);
+        } else {
+            String host = Uri.parse(t.url).getHost();
+            String name = t.title.isEmpty() ? (host == null ? "?" : host.replaceFirst("^(www|m)\\.", "")) : t.title;
+            p.setColor(getColor(R.color.accent));
+            c.drawCircle(size / 2f, size / 2f, size * 0.42f, p);
+            p.setColor(0xFFFFFFFF);
+            p.setTextSize(size * 0.42f);
+            p.setTextAlign(android.graphics.Paint.Align.CENTER);
+            p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            android.graphics.Paint.FontMetrics fm = p.getFontMetrics();
+            c.drawText(name.substring(0, 1).toUpperCase(), size / 2f, size / 2f - (fm.ascent + fm.descent) / 2, p);
+        }
+        return android.graphics.drawable.Icon.createWithBitmap(out);
+    }
+
     private void confirmKeepRecent() {
         java.util.Set<Long> keep = new java.util.HashSet<>();
         Tab cur = tm.atHome ? null : tm.current();
@@ -1348,6 +1421,11 @@ public class MainActivity extends Activity {
             if (!isShowing(tab)) return;
             progress.setProgress(p);
             progress.setVisibility(p < 100 ? View.VISIBLE : View.GONE);
+        }
+
+        @Override
+        public void onReceivedIcon(WebView view, android.graphics.Bitmap icon) {
+            tab.favicon = icon;
         }
 
         @Override
