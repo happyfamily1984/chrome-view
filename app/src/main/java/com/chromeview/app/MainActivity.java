@@ -18,6 +18,7 @@ import android.os.PowerManager;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -185,6 +186,7 @@ public class MainActivity extends Activity {
         }
 
         setContentView(R.layout.activity_main);
+        watchStatusBar();
         root = findViewById(R.id.root);
         webContainer = findViewById(R.id.webContainer);
         fullscreen = findViewById(R.id.fullscreen);
@@ -590,11 +592,23 @@ public class MainActivity extends Activity {
         boolean nightUi = (getResources().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        View decor = getWindow().getDecorView();
-        int flags = decor.getSystemUiVisibility();
-        if (on || nightUi) flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        else flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        decor.setSystemUiVisibility(flags);
+        boolean light = !(on || nightUi);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            // 예전 방식(setSystemUiVisibility)으로 쓰면 전체화면 때 숨김 상태까지 같이 다시 써서
+            // 영상이 끝난 뒤에도 상단 막대가 숨은 채 빈 여백으로 남을 수 있다. 글자색만 바꾼다.
+            android.view.WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) c.setSystemBarsAppearance(
+                    light ? android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS : 0,
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+        } else {
+            View decor = getWindow().getDecorView();
+            int flags = decor.getSystemUiVisibility();
+            if (customView == null) flags &= ~(View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            if (light) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            decor.setSystemUiVisibility(flags);
+        }
     }
 
     private void show(Tab t) {
@@ -1369,6 +1383,7 @@ public class MainActivity extends Activity {
             tab.url = url;
             if (view.getTitle() != null) tab.title = view.getTitle();
             CookieManager.getInstance().flush(); // 로그인 직후 쿠키를 바로 디스크에 남긴다
+            if (isShowing(tab) && customView == null) ensureScreenState();
             if (!tab.incognito) history.add(tab.title, url);
             if (tab.bgScript == null && backgroundPlayOn()) view.evaluateJavascript(BG_PLAY_JS, null);
             if (!tab.mediaScript) view.evaluateJavascript(MEDIA_JS, null);
@@ -1602,6 +1617,32 @@ public class MainActivity extends Activity {
             fullscreen.setVisibility(View.GONE);
         }
         getWindow().getDecorView().requestApplyInsets();
+    }
+
+    private long lastBarFix;
+
+    /**
+     * 영상 전체화면이 아닌데 상단 막대가 숨겨지면(위쪽 빈 여백) 그 즉시 다시 보이게 한다.
+     * 화면 전환·포커스 때만 고치던 것을 언제 생기든 잡도록 창의 막대 변화를 지켜본다.
+     */
+    private void watchStatusBar() {
+        View content = findViewById(android.R.id.content);
+        content.setOnApplyWindowInsetsListener((v, insets) -> {
+            WindowInsets out = v.onApplyWindowInsets(insets);
+            if (android.os.Build.VERSION.SDK_INT >= 30 && customView == null
+                    && !insets.isVisible(WindowInsets.Type.statusBars())) {
+                long now = System.currentTimeMillis();
+                if (now - lastBarFix > 1000) {
+                    lastBarFix = now;
+                    v.post(() -> {
+                        if (customView != null) return;
+                        Diag.log(this, "상단 막대가 숨겨져 다시 표시 (빈 여백 방지)");
+                        setVideoFullscreen(false);
+                    });
+                }
+            }
+            return out;
+        });
     }
 
     private void hideCustomView() {
