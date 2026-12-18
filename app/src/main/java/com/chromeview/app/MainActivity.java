@@ -366,7 +366,8 @@ public class MainActivity extends Activity {
     }
 
     private void openNewTab(boolean incognito) {
-        Tab t = tm.create(homepage(this), -1);
+        // 시크릿 탭은 Chrome 처럼 빈 주소창으로 시작한다 (시작 페이지를 열지 않음).
+        Tab t = tm.create(incognito ? "" : homepage(this), -1);
         t.incognito = incognito;
         if (incognito && !incognitoSupported() && !getSharedPreferences("app", MODE_PRIVATE)
                 .getBoolean("incognitoWarned", false)) {
