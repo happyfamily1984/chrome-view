@@ -1562,8 +1562,7 @@ public class MainActivity extends Activity {
         if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         if (android.os.Build.VERSION.SDK_INT >= 30) {
-            // 막대 자리까지 창을 넓혀야 숨긴 뒤 빈 자리가 남지 않는다.
-            getWindow().setDecorFitsSystemWindows(!on);
+            // 창은 늘 화면 전체를 쓰고 여백은 watchStatusBar 에서 직접 맞춘다.
             android.view.WindowInsetsController c = getWindow().getInsetsController();
             if (c == null) return;
             if (on) {
@@ -1622,15 +1621,25 @@ public class MainActivity extends Activity {
     private long lastBarFix;
 
     /**
-     * 영상 전체화면이 아닌데 상단 막대가 숨겨지면(위쪽 빈 여백) 그 즉시 다시 보이게 한다.
-     * 화면 전환·포커스 때만 고치던 것을 언제 생기든 잡도록 창의 막대 변화를 지켜본다.
+     * 상단·하단 막대 자리 여백을 앱이 직접 맞춘다 (Android 11 이상).
+     * 전에는 시스템(fitsSystemWindows)에 맡겼는데, 영상 전체화면을 오가며 창 설정이 바뀔 때
+     * 예전 여백이 지워지지 않고 남아 툴바 위에 빈 띠가 생겼다. 이제 창은 늘 화면 전체를 쓰고,
+     * 지금 실제로 보이는 막대·키보드 높이만큼만 여백을 준다. 그래서 여백이 겹쳐 남을 수 없다.
+     * 영상 전체화면이 아닌데 상단 막대가 숨겨지면 바로 다시 보이게도 한다.
      */
     private void watchStatusBar() {
-        View content = findViewById(android.R.id.content);
-        content.setOnApplyWindowInsetsListener((v, insets) -> {
-            WindowInsets out = v.onApplyWindowInsets(insets);
-            if (android.os.Build.VERSION.SDK_INT >= 30 && customView == null
-                    && !insets.isVisible(WindowInsets.Type.statusBars())) {
+        View top = ((ViewGroup) findViewById(android.R.id.content)).getChildAt(0);
+        if (android.os.Build.VERSION.SDK_INT < 30) return;
+        getWindow().setDecorFitsSystemWindows(false);
+        top.setFitsSystemWindows(false);
+        top.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets b = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout());
+            if (v.getPaddingLeft() != b.left || v.getPaddingTop() != b.top
+                    || v.getPaddingRight() != b.right || v.getPaddingBottom() != b.bottom) {
+                v.setPadding(b.left, b.top, b.right, b.bottom);
+            }
+            if (customView == null && !insets.isVisible(WindowInsets.Type.statusBars())) {
                 long now = System.currentTimeMillis();
                 if (now - lastBarFix > 1000) {
                     lastBarFix = now;
@@ -1641,8 +1650,9 @@ public class MainActivity extends Activity {
                     });
                 }
             }
-            return out;
+            return WindowInsets.CONSUMED;
         });
+        top.requestApplyInsets();
     }
 
     private void hideCustomView() {
